@@ -125,7 +125,7 @@ A build with placeholder values for `DATABASE_URL` and the two Clerk keys succee
 
 `bun run start` runs `next start` on Node on purpose. Under `bun --bun`, the compiled Clerk middleware threw `Expected CommonJS module to have a function wrapper` on every request, and the host's health check rolled the deploy back.
 
-The repository holds no Dockerfile or other deploy configuration, so the hosting setup is not documented here. The commit history mentions Coolify health checks on deploy. The only workflow in `.github/workflows` is a Renovate fix workflow, and `renovate.json` configures automatic dependency updates.
+The repository holds no Dockerfile or other deploy configuration, so the hosting setup is not documented here. The commit history mentions Coolify health checks on deploy.
 
 ## Other documents
 
