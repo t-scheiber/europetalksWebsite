@@ -86,6 +86,11 @@ export function EditEventDialog({
         body: JSON.stringify(data),
       });
 
+      if (response.status === 409) {
+        const { error } = await response.json();
+        toast({ title: "Form not changed", description: error, variant: "destructive" });
+        return;
+      }
       if (!response.ok) throw new Error("Failed to update event");
 
       toast({

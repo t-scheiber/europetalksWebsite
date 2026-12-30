@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
 import nodemailer from "nodemailer";
 import { escapeHtml } from "@/lib/escape-html";
+import { allowSubmission } from "@/lib/form-limit";
 import { z } from "zod";
 
 const contactSchema = z.object({
-  name: z.string().min(1, "Name is required"),
-  email: z.string().email("Invalid email address"),
-  subject: z.string().min(1, "Subject is required"),
-  message: z.string().min(10, "Message must be at least 10 characters"),
+  name: z.string().min(1, "Name is required").max(200),
+  email: z.string().email("Invalid email address").max(254),
+  subject: z.string().min(1, "Subject is required").max(200),
+  message: z.string().min(10, "Message must be at least 10 characters").max(5000),
 });
 
 // Create reusable transporter
@@ -43,6 +44,10 @@ export async function POST(request: Request) {
     const validatedData = contactSchema.parse(body);
     const { name, email, subject, message } = validatedData;
 
+    if (!allowSubmission(request.headers, email)) {
+      return NextResponse.json({ error: "Too many messages. Please try again later." }, { status: 429 });
+    }
+
     // Verify required environment variables
     if (!process.env.CONTACT_FORM_EMAIL_FROM || !process.env.SEND_TO_EMAIL) {
       console.error("Missing required environment variables");
@@ -66,19 +71,15 @@ export async function POST(request: Request) {
       `,
     });
 
-    // Send confirmation email to user
+    // Send confirmation email to user. Nobody has checked that the address is
+    // theirs, so the mail never repeats what was typed into the form.
     await transporter.sendMail({
       from: `"EuropeTalks" <${process.env.CONTACT_FORM_EMAIL_FROM}>`,
       to: email,
       subject: "We've received your message",
       html: `
         <h1>Thank you for contacting us!</h1>
-        <p>Dear ${escapeHtml(name)},</p>
         <p>We've received your message and will get back to you as soon as possible.</p>
-        <p>Your message details:</p>
-        <p><strong>Subject:</strong> ${escapeHtml(subject)}</p>
-        <p><strong>Message:</strong></p>
-        <p>${escapeHtml(message).replace(/\n/g, '<br>')}</p>
       `,
     });
 
@@ -105,7 +106,7 @@ export async function POST(request: Request) {
     }
 
     return NextResponse.json(
-      { error: "Failed to send message", details: error instanceof Error ? error.message : 'Unknown error' },
+      { error: "Failed to send message" },
       { status: 500 }
     );
   }
