@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import nodemailer from "nodemailer";
 import { db } from "@/lib/db";
 import { format } from "date-fns";
+import { escapeHtml } from "@/lib/escape-html";
 
 const transporter = nodemailer.createTransport({
   host: process.env.EMAIL_SERVER_HOST,
@@ -86,15 +87,15 @@ export async function POST(request: Request) {
       subject: "Event Registration Confirmation",
       html: `
         <h1>Thank you for registering!</h1>
-        <p>Dear ${fullName},</p>
-        <p>Your registration for our EuropeTalks event "${
+        <p>Dear ${escapeHtml(fullName)},</p>
+        <p>Your registration for our EuropeTalks event "${escapeHtml(
           event.title
-        }" has been received. We'll send you more details soon.</p>
+        )}" has been received. We'll send you more details soon.</p>
         <h2>Your Registration Details:</h2>
         ${Object.entries(formattedFormData)
           .map(([key, value]) => {
             const field = event.formSchema?.fields.find(f => f.name === key);
-            return `<p><strong>${field?.label || key}:</strong> ${value}</p>`;
+            return `<p><strong>${escapeHtml(field?.label || key)}:</strong> ${escapeHtml(value)}</p>`;
           })
           .join("\n")}
       `,
@@ -107,14 +108,14 @@ export async function POST(request: Request) {
       subject: "New Event Registration",
       html: `
         <h1>New Registration</h1>
-        <p>Event: ${event.title} (ID: ${eventId})</p>
-        <p>Name: ${fullName}</p>
-        <p>Email: ${email}</p>
+        <p>Event: ${escapeHtml(event.title)} (ID: ${escapeHtml(eventId)})</p>
+        <p>Name: ${escapeHtml(fullName)}</p>
+        <p>Email: ${escapeHtml(email)}</p>
         <h2>Form Data:</h2>
         ${Object.entries(formattedFormData)
           .map(([key, value]) => {
             const field = event.formSchema?.fields.find(f => f.name === key);
-            return `<p><strong>${field?.label || key}:</strong> ${value}</p>`;
+            return `<p><strong>${escapeHtml(field?.label || key)}:</strong> ${escapeHtml(value)}</p>`;
           })
           .join("\n")}
       `,
