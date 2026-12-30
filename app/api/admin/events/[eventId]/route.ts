@@ -54,18 +54,21 @@ export async function PATCH(
       return NextResponse.json({ error: "Event not found" }, { status: 404 });
     }
 
-    // If form schema is changing, we need to clear existing signups
-    const isFormSchemaChanging =
-      currentEvent.formSchemaId !== validatedData.formSchemaId;
+    // Signups only make sense next to the questions people answered, so the
+    // form stays fixed once somebody has registered.
+    if (currentEvent.formSchemaId !== validatedData.formSchemaId) {
+      const signups = await db.eventSignup.count({ where: { eventId } });
+      if (signups > 0) {
+        return NextResponse.json(
+          {
+            error: `This event already has ${signups} signup${signups === 1 ? "" : "s"}, so its form can't be changed. Export and delete the signups first, or create a new event.`,
+          },
+          { status: 409 }
+        );
+      }
+    }
 
     const result = await db.$transaction(async (tx) => {
-      // If form schema is changing, delete all existing signups
-      if (isFormSchemaChanging) {
-        await tx.eventSignup.deleteMany({
-          where: { eventId },
-        });
-      }
-
       // Update the event
       const updatedEvent = await tx.event.update({
         where: { id: eventId },

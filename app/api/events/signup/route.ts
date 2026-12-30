@@ -3,6 +3,14 @@ import nodemailer from "nodemailer";
 import { db } from "@/lib/db";
 import { format } from "date-fns";
 import { escapeHtml } from "@/lib/escape-html";
+import { allowSubmission } from "@/lib/form-limit";
+import { z } from "zod";
+
+const signupSchema = z.looseObject({
+  eventId: z.string().min(1).max(100),
+  fullName: z.string().trim().min(1).max(200),
+  email: z.string().email().max(254),
+});
 
 const transporter = nodemailer.createTransport({
   host: process.env.EMAIL_SERVER_HOST,
@@ -30,12 +38,37 @@ transporter.verify(function (error, success) {
 
 export async function POST(request: Request) {
   try {
-    const body = await request.json();
-    const { eventId, fullName, email, ...formData } = body;
+    const parsed = signupSchema.safeParse(await request.json());
+    if (!parsed.success) {
+      return NextResponse.json({ error: "Invalid signup" }, { status: 400 });
+    }
+    const { eventId, fullName, email, ...formData } = parsed.data;
 
-    // Format any date fields in the form data
+    const event = await db.event.findUnique({
+      where: { id: eventId },
+      select: {
+        title: true,
+        formSchema: {
+          include: {
+            fields: true,
+            terms: true
+          }
+        }
+      },
+    });
+    if (!event) {
+      return NextResponse.json({ error: "Event not found" }, { status: 404 });
+    }
+
+    if (!allowSubmission(request.headers, email)) {
+      return NextResponse.json({ error: "Too many signups. Please try again later." }, { status: 429 });
+    }
+
+    // Keep only answers to questions on this event's form
+    const known = new Set(["termsAgreement", ...(event.formSchema?.fields.map((field) => field.name) ?? [])]);
     const formattedFormData = Object.entries(formData).reduce(
       (acc, [key, value]) => {
+        if (!known.has(key)) return acc;
         // If the value is a valid ISO date string, format it for display
         const date = new Date(String(value));
         if (
@@ -45,7 +78,7 @@ export async function POST(request: Request) {
         ) {
           acc[key] = format(date, "PPP");
         } else {
-          acc[key] = String(value);
+          acc[key] = String(value).slice(0, 5000);
         }
         return acc;
       },
@@ -62,26 +95,11 @@ export async function POST(request: Request) {
       },
     });
 
-    // Get event details for the email
-    const event = await db.event.findUnique({
-      where: { id: eventId },
-      select: { 
-        title: true,
-        formSchema: {
-          include: {
-            fields: true,
-            terms: true
-          }
-        }
-      },
-    });
-
-    if (!event) {
-      throw new Error("Event not found");
-    }
-
-    // Send confirmation email to user
-    await transporter.sendMail({
+    // The signup is saved. A mail problem must not report a failure, or people
+    // register twice.
+    const mails = await Promise.allSettled([
+      // Confirmation to the visitor
+      transporter.sendMail({
       from: `"EuropeTalks" <${process.env.EVENT_SIGNUP_EMAIL_FROM}>`,
       to: email,
       subject: "Event Registration Confirmation",
@@ -99,10 +117,9 @@ export async function POST(request: Request) {
           })
           .join("\n")}
       `,
-    });
-
-    // Send notification to admin
-    await transporter.sendMail({
+      }),
+      // Notification to the admin
+      transporter.sendMail({
       from: `"EuropeTalks" <${process.env.EVENT_SIGNUP_EMAIL_FROM}>`,
       to: process.env.SEND_TO_EMAIL,
       subject: "New Event Registration",
@@ -119,7 +136,11 @@ export async function POST(request: Request) {
           })
           .join("\n")}
       `,
-    });
+      }),
+    ]);
+    for (const mail of mails) {
+      if (mail.status === "rejected") console.error("Signup email failed:", mail.reason);
+    }
 
     return NextResponse.json({ success: true });
   } catch (error) {
